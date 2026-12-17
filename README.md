@@ -1,5 +1,11 @@
 # Bank Transaction Reconciliation and Data Quality
- 
+
+## Settlement exposure
+
+Open [Settlement exposure](http://127.0.0.1:8772/?page=analysis) after starting the portal below.
+Gross gaps cannot cancel each other out. Missing records are shown separately. Currency conflicts are excluded. The chart summarizes the snapshot; filters narrow the table and CSV export.
+Run `python3 -m unittest test_decisions test_key_audit` for regression checks.
+
 ## Investigate record quality
 
 Run `python3 portal.py` and open [Key audit](http://127.0.0.1:8772/?page=audit).

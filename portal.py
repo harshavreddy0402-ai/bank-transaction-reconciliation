@@ -144,6 +144,40 @@ def inspect_keys(rows, keys):
     return issues
 
 
+
+def decision_rows(rows):
+    groups = defaultdict(Counter)
+    for r in rows:
+        status = r["status"]
+        if status == "CURRENCY_MISMATCH":
+            continue
+        currency = r["transaction_currency"] or r["settlement_currency"]
+        bucket = groups[currency]
+        if status == "AMOUNT_MISMATCH":
+            # Opposite errors can net to zero even when both need review.
+            delta = int(r["difference_cents"])
+            bucket["net"] += delta
+            bucket["gross"] += abs(delta)
+        elif status == "MISSING_SETTLEMENT":
+            bucket["unsettled"] += abs(int(r["transaction_cents"]))
+        elif status == "MISSING_TRANSACTION":
+            bucket["orphan"] += abs(int(r["settlement_cents"]))
+    for currency, b in groups.items():
+        yield dict(currency=currency, gross_gap_cents=b["gross"], net_gap_cents=b["net"],
+                   unsettled_cents=b["unsettled"], orphan_settlement_cents=b["orphan"])
+
+
+def add_analysis(app):
+    pages = app["pages"]
+    decisions = list(decision_rows(pages["records"]["rows"]))
+    pages["analysis"] = page("Settlement exposure",
+        "Gross gaps cannot cancel each other out. Missing records are shown separately. Currency conflicts are excluded.", rows=decisions, filters=["currency"],
+        charts=[chart("gross gap cents by currency (up to 15 groups)",
+                      agg(decisions, "currency", "gross_gap_cents"), "number")])
+
+    return app
+
+
 def add_audit(app, source, keys):
     pages = app["pages"]
     dataset = pages[source]
@@ -172,7 +206,7 @@ def add_audit(app, source, keys):
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument("--port",type=int,default=PORT)
     if "configure_args" in globals():configure_args(ap)
-    args=ap.parse_args();app=add_audit(load_project(args), "records", ["transaction_id"])
+    args=ap.parse_args();app=add_audit(add_analysis(load_project(args)), "records", ["transaction_id"])
     server=ThreadingHTTPServer(("127.0.0.1",args.port),handler(app))
     print(f'{app["name"]}: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()
